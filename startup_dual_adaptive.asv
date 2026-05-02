@@ -1,0 +1,48 @@
+
+clc
+clear all
+close all
+%% ====================================================================
+global ef_history ef_history2  iter 
+qini = load("qin.mat");
+qini = qini.qqd_opt(end,:);
+iter = 0;
+ei = {zeros(10,1)};
+addpath("./utility/")
+options = odeset('RelTol',1e-6,'AbsTol',1e-6);% default values'RelTol',1e-3,'AbsTol',1e-6
+steptime = 1e-3;
+tmax = 10;
+qqd0 = [qini'; zeros(4,1)]; %for the first scenraio % (case 1)
+u = zeros(10,1);
+
+
+%% initialize the dualACM and instantiate the initial values. 
+acm = dualACM();
+cnt = controller();
+dyn = dualACM_FD();
+envs = env();
+envs2 = env2();
+
+%% ==========================================================================
+[t, qqd_opt] = ode45(@(t,qqd) ode_d_adaptive(t, qqd, u, acm, cnt, dyn, envs, envs2), 0:steptime:tmax, qqd0, options);
+
+
+%% ==========================================visualization
+
+figure('Position', [9.1146 0.7083 4.0729 3.3542],'Units', 'centimeters');
+t = linspace(0, tmax, numel(ef_history));
+plot(t, ef_history', 'r', 'LineWidth', 2)
+hold on
+plot(t, ef_history2', 'b', 'LineWidth', 2)
+ylabel('Force Error [N]', 'Interpreter', 'latex', 'FontSize', 12)
+xlabel('Time [s]', 'Interpreter', 'latex', 'FontSize', 12);
+ax = gca;
+set(ax, 'FontSize', 12, 'TickLabelInterpreter', 'latex');
+% set(ax, 'Position', [9.1146 0.7083 4.0729 3.3542],'Units', 'inches');
+legend( '$e_{f_a}$', '$e_{f_b}$', ...
+       'Location', 'north', ...
+       'NumColumns', 2, ...
+       'Interpreter', 'latex', ...
+       'FontSize', 12);
+grid on
+box on
