@@ -49,20 +49,15 @@ classdef dualACM_FD < dualACM
 
         end
         
-        function [g_cell, J_cell, Jd_cell, eta_cell, M, C, F, Bq, D, K]  = FD(obj, qqd)
+        function [g_cell, J_cell, F, Bq, K]  = FD(obj, q)
             %% Dynamics
 
             [Xs, Ws, nip] = GaussQuadrature(obj.nGauss); %This script is for computing definite integrals using Legendre-Gauss Quadrature.
 
-            % dof = 2;
-            ndof = 10; % I changed it myself
-            q = qqd(1:ndof);
-            qd = qqd(ndof+1:2*ndof);
+            ndof = 10;
             F = zeros(ndof,1);
             g_cell = cell(17,1); %(3 for uav, 7 for arm 1, 7 for arm 2)
             J_cell = cell(17,1);
-            Jd_cell = cell(17,1);
-            eta_cell = cell(17,1);
             % ========================================================================================
             % Forward, Differential Kinematics, and Dyanmic matrix calcualtion
             % ========================================================================================
@@ -74,7 +69,8 @@ classdef dualACM_FD < dualACM
             eta_here = zeros(6,1);
             % Free joint
             xi_uav = q(1:6);
-            xi_dot_uav = qd(1:6);
+            xi_dot_uav = zeros(6,1);
+            xi_dot_here = zeros(6,1);
             % g_joint is the transformation between the uav frame before and after
             % rotation
             [g_joint, Tg, Tgd] = variable_expmap_gTgTgd(xi_uav, xi_dot_uav);
@@ -118,7 +114,6 @@ classdef dualACM_FD < dualACM
             g_cell{4}    = g_cell{3} * obj.gi_s;
             J_cell{4}    = Ad_gi_inv * J_cell{3};            
             q_here = q(7:8);
-            qd_here = qd(7:8);
             %scaling of quantities using the formula: Lscale m = 1 unit
             Lscale         = obj.larm;
             g_cell{4}(1:3,4)  = g_cell{4}(1:3,4)/Lscale;
@@ -133,7 +128,7 @@ classdef dualACM_FD < dualACM
             for ii = 2 : nip %iterates from the base to the last significant point
                 H = Xs(ii) - Xs(ii-1); %the distance between each two significant points
                 xi_here = H * (obj.B*q_here + obj.xi_stars);
-                xi_dot_here = H * obj.B * qd_here;
+                % xi_dot_here = H * obj.B * qd_here;
                 [gh, Tg, Tgdot] = variable_expmap_gTgTgd(xi_here, xi_dot_here);
                 TBGamma_here(:,7:8)  = Tg * H * obj.B;
                 Ad_gh_inv  = dinamico_Adjoint(ginv(gh));
@@ -240,18 +235,15 @@ classdef dualACM_FD < dualACM
 
             % dof = 2;
             ndof = 10; % I changed it myself
-            q = qqd(1:ndof);
-            qd = qqd(ndof+1:2*ndof);
             [Xs, Ws, nip] = GaussQuadrature(obj.nGauss); %This script is for computing definite integrals using Legendre-Gauss Quadrature.
             
             %updating g, Jacobian, Jacobian_dot and eta at X=0 of arm (b)
             Ad_gi_inv_2 = dinamico_Adjoint(ginv(obj.gi_s_2));
-            
+          
             g_cell{11}    = g_cell{3} * obj.gi_s_2; % since we have used cell 4 to 10 for the first arm
             J_cell{11}    = Ad_gi_inv_2 * J_cell{3};
-            
+           
             q_here = q(9:10);
-            qd_here = qd(9:10);
             
             %scaling of quantities using the formula: Lscale m = 1 unit
             Lscale         = obj.larm;
@@ -264,28 +256,23 @@ classdef dualACM_FD < dualACM
             % ========================================================================================
             
             TBGamma_here = zeros(6,ndof);
-            TBGammad_here = zeros(6,ndof);
             k = 12;
             
             for ii = 2 : nip %iterates from the base to the last significant point
                 H = Xs(ii) - Xs(ii-1); %the distance between each two significant points
                 xi_here = H * (obj.B*q_here + obj.xi_stars);
-                xi_dot_here = H * obj.B * qd_here;
+                % xi_dot_here = H * obj.B * qd_here;
                 [gh, Tg, Tgdot] = variable_expmap_gTgTgd(xi_here, xi_dot_here);
                 TBGamma_here(:,9:10)  = Tg * H * obj.B;
-                TBGammad_here(:,9:10) = dinamico_adj(eta_cell{k-1}) * TBGamma_here(:,9:10) + Tgdot * H * obj.B;
                 Ad_gh_inv  = dinamico_Adjoint(ginv(gh));
                 %-----------------------------------------------------------------------------
                 %updating g, Jacobian, Jacobian_dot and eta
                 g_cell{k}     = g_cell{k-1}*gh; % is the global config
                 J_cell{k}     = Ad_gh_inv * (J_cell{k-1} + TBGamma_here); % yields local twist.
-                Jd_cell{k}    = Ad_gh_inv * (Jd_cell{k-1} + TBGammad_here); %full
-                eta_cell{k}   = Ad_gh_inv * (eta_cell{k-1} + Tg * xi_dot_here);
                 %itegrals evaluation
                 if Ws(ii)>0
                     W_here  = Ws(ii);
                     Ms_here = obj.Ms;
-                    %scaling
                     Ms_here(1:3,:) = Ms_here(1:3,:)/Lscale;
                     Ms_here(4:6,:) = Ms_here(4:6,:)*Lscale;
                     F = F + W_here*J_cell{k}'*Ms_here*dinamico_Adjoint(ginv(g_cell{k}))*obj.G*Lscale^2; %rescale (mg is the force and we need to first transform it to the local frame using the Adinv and to the joint space uisng the Jacobian transpose
@@ -305,8 +292,7 @@ classdef dualACM_FD < dualACM
             Ad_gf_inv = dinamico_Adjoint(ginv(obj.gf_s));
             g_cell{end}    = g_cell{end}*obj.gf_s;
             J_cell{end}    = Ad_gf_inv*J_cell{end};
-            Jd_cell{end}   = Ad_gf_inv*Jd_cell{end};
-            eta_cell{end}  = Ad_gf_inv*eta_cell{end};
+
             
             
             % ==================================================================
