@@ -76,12 +76,12 @@ classdef dualACM_FD < dualACM
             % Jd_here  = zeros(6,ndof);
             % eta_here = zeros(6,1);
             % Free joint
-            xi_uav = q(1:6);
+            xi_uav = q(1:6)
             xi_dot_uav = zeros(6,1);
             xi_dot_here = zeros(6,1);
             % g_joint is the transformation between the uav frame before and after
             % rotation
-            [g_joint, Tg, Tgd] = variable_expmap_gTgTgd(xi_uav, xi_dot_uav);
+            [g_joint, Tg, Tgd] = variable_expmap_gTgTgd(xi_uav, xi_dot_uav)
             Ad_g_joint_inv = dinamico_Adjoint(ginv(g_joint));
             Tg_here = zeros(6,ndof);
             Tg_here(:,1:6)  = Tg;
