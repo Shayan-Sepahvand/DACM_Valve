@@ -148,11 +148,37 @@ classdef dualACM_FD < dualACM
             % ==================================================================
             q_here = q(7:8);
             % qd_here = qd(7:8);
-            Bq   = zeros(10,10);
-            J_here = J_cell{1}(1:6,:);
-            S_here = J_here(:,1:6);
-            B_here = eye(6);
-            Bq(1:6,1:6) = S_here'*B_here; %The reason for S is that it maps the uav wrench to the joint space
+            % Bq   = zeros(10,8); %10 states, 8 control inputs (4 uav + 2 arm 1 + 2 arm2)
+            % J_here = J_cell{1}(1:6,:);
+            % S_here = J_here(:,1:6);
+            % B_here = eye(6);
+            % Bq(1:6,1:6) = S_here'*B_here; %The reason for S is that it maps the uav wrench to the joint space
+            % # Consider the underactuation platform
+            Bq = zeros(10, 8); %diag(Bm, Ba1, Ba2)
+            % # Constants
+            rm = 0.23;
+            kd = 0.01;
+            % # Gamma matrix for underactuation platform
+            gamma_m =  [0,  rm,   0, -rm;
+                       -rm,   0,  rm,   0;
+                        kd, -kd,  kd, -kd;
+                         0,   0,   0,   0;
+                         0,   0,   0,   0;
+                         1,   1,   1,   1;];
+
+            % R_b =  g_cell{2}(1:3,1:3);
+            % R_b_bar = eye(6, 6);
+            % T_b = euler_rates_to_angular_velocity(q(1), q(2), q(3));
+            % R_b_bar(1:3, 1:3) = T_b' * R_b;
+            % R_b_bar(4:end, 4:end) = R_b; 
+
+
+            Bm = gamma_m; %6 by 4
+            Bq(1:6, 1:4) = Bm;   
+
+
+            % ==========================================================
+
             % ==================================================================
             % Calculating the unit vector of the tangent to the backbone and mapping from tendon tension to force applied to the backbone 
             % ==================================================================
@@ -170,7 +196,7 @@ classdef dualACM_FD < dualACM
             Btau(1:3) = Btau(1:3)/Lscale;
             for k=1:nip %iterates through signigicant points
                 if Ws(k)>0
-                    Bq(7,7)  = Bq(7,7) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
+                    Bq(7,5)  = Bq(7,5) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
                 end
             end
             % ==================================================================
@@ -193,7 +219,7 @@ classdef dualACM_FD < dualACM
 
             for k=1:nip %iterates through signigicant points
                 if Ws(k)>0
-                    Bq(8,8)  = Bq(8,8) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
+                    Bq(8,6)  = Bq(8,6) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
                 end
             end
 
@@ -286,7 +312,7 @@ classdef dualACM_FD < dualACM
             Btau(1:3) = Btau(1:3)/Lscale;
             for k=1:nip %iterates through signigicant points
                 if Ws(k)>0
-                    Bq(9,9)  = Bq(9,9) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
+                    Bq(9,7)  = Bq(9,7) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
                 end
             end
             
@@ -304,7 +330,7 @@ classdef dualACM_FD < dualACM
             Btau(1:3) = Btau(1:3)/Lscale;
             for k=1:nip %iterates through signigicant points
                 if Ws(k)>0
-                    Bq(10,10)  = Bq(10,10) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
+                    Bq(10,8)  = Bq(10,8) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
                 end
             end
 
@@ -322,6 +348,10 @@ classdef dualACM_FD < dualACM
             end
 
             K(9:10,9:10) = Ktemp*Lscale^2;
+
+
+
+
 
         end
 

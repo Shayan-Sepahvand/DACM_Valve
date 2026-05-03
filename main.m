@@ -30,7 +30,7 @@ qini = load("qin.mat");
 qini = qini.qqd_opt(end,:);
 tmax = 10;
 q0 = qini(1:10)';
-u0 = zeros(10,1);
+u0 = zeros(8,1);
 % calcluate initial distance and radius
 [g_cell, J_cell, F, Bq, K] = dyn.FD(q0, u0);
 p1 = g_cell{10}(1:3, 4); 
@@ -78,7 +78,7 @@ end
 
 % --- Setup Parameters ---
 Nq = 10; % Number of Degrees of Freedom
-Nu = 10; % Number of Actuators
+Nu = 8; % Number of Actuators
 
 % Initialize your objects
 % dyn = ... (Your robot dynamics object)
@@ -128,7 +128,7 @@ function [c, ceq] = constraint_func(x, dyn, envs)
 global init_valve_height init_arm_dist
     % 1. Unpack variables
     Nq = 10;
-    Nu = 10;
+    Nu = 8;
     q = x(1:Nq);
     u = x(Nq+1 : Nq+Nu);    
     
