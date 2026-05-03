@@ -5,59 +5,30 @@ close all
 %% 
 addpath("./utility/")
 
+% this is the pipeline: do the impedance control
+% once reached the steady state interaction force, at the valve turning
+% stage, try to solve the following optimizatoin problem: the environmen
+% const
+
+% 
+
+%%  
+acm = dualACM();
+cnt = controller();
+dyn = dualACM_FD();
+envs = env();
+envs2 = env2();
+
+qini = load("qin.mat");
+qini = qini.qqd_opt(end,:);
+tmax = 10;
+q0 = qini(1:10)';
+u = zeros(10,1);
 
 
+[g_cell, J_cell, F, Bq, K] = dyn.FD(q0, u);
 
-
-function [q_opt, u_opt, lambda_opt] = solve_kinetostatics(x0, dyn, envs, q_min, q_max)
-    % x0 is your initial guess: x0 = [q0; u0; lambda0]
-    
-    % Define optimization options
-    options = optimoptions('fmincon', 'Display', 'iter', 'Algorithm', 'sqp', 'MaxFunctionEvaluations', 3000);
-    
-    % Set up bounds (for qa_min <= qa <= qa_max)
-    % Assuming x is structured as [q; u; lambda]
-    Nq = length(q_min);
-    Nu = length(x0) - Nq - length(lambda_guess); % Adjust based on your system
-    Nlam = length(lambda_guess);
-    
-    lb = [q_min; -inf(Nu, 1); -inf(Nlam, 1)]; % Lower bounds
-    ub = [q_max;  inf(Nu, 1);  inf(Nlam, 1)]; % Upper bounds
-    
-    % Call the solver
-    [x_opt, fval] = fmincon(@(x) objective_func(x, dyn, envs), ...
-                             x0, [], [], [], [], lb, ub, ...
-                             @(x) constraint_func(x, dyn), options);
-                             
-    % Unpack the optimized variables
-    q_opt = x_opt(1:Nq);
-    u_opt = x_opt(Nq+1 : Nq+Nu);
-    lambda_opt = x_opt(Nq+Nu+1 : end);
-end
-
-
-function cost = objective_func(x, dyn, envs)
-    % Extract q from the state vector x
-    Nq = dyn.ndof; % Assuming dyn object has ndof
-    q = x(1:Nq);
-    
-    % Get forward kinematics
-    [g_cell, ~, ~, ~, ~] = dyn.FD(q); 
-    
-    % Get current end-effector pose
-    g_EE = g_cell{end}; 
-    
-    % Get desired end-effector pose (assuming stored in envs)
-    g_EE_d = envs.g_desired; 
-    
-    % Calculate SE(3) error (You will need a function for the matrix log and vee operator)
-    % error_twist = vee_operator( logm( g_EE_d \ g_EE ) );
-    error_twist = calculate_se3_error(g_EE_d, g_EE); 
-    
-    % Return cost
-    cost = 0.5 * norm(error_twist)^2;
-end
-
+c_vec = get_env_constraint(obj, g_cell{10}, g_cell{end}, J_cell{10}, J_cell{end})
 
 function [c, ceq] = constraint_func(x, dyn)
     % Unpack variables
@@ -68,7 +39,7 @@ function [c, ceq] = constraint_func(x, dyn)
     lambda = x(Nq+Nu+1 : end);
     
     % Get dynamics matrices
-    [~, J_cell, F, Bq, K] = dyn.FD(q);
+    [g_cell, J_cell, F, Bq, K] = dyn.FD(q0, u);
     
     % You need the Jacobian associated with the constraints (A matrix in your eq)
     A = dyn.get_constraint_jacobian(q); 
@@ -93,3 +64,7 @@ function [c, ceq] = constraint_func(x, dyn)
     % Combine all inequality constraints
     c = [c1];
 end
+
+%% 
+
+
