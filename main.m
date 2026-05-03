@@ -18,7 +18,7 @@ addpath("./utility/")
 % 
 
 %% 
-global init_valve_height init_arm_dist
+global init_valve_height init_arm_dist p_traj
 
 acm = dualACM();
 cnt = controller();
@@ -38,6 +38,43 @@ p2 = g_cell{end}(1:3, 4);
 init_valve_height = (p1(3)+p2(3))/2;
 init_arm_dist = norm(p1-p2, 2);
 % 
+
+
+
+
+% --- Parameters ---
+D = init_arm_dist;                 % init_arm_dist
+Z0 =init_valve_height;                % init_valve_height
+target_yaw = deg2rad(5);   % 45 degrees
+num_steps = 20;
+
+% --- 1. Find the Valve Center and Radius ---
+% Get initial positions of Arm 1 (index 10) and Arm 2 (last)
+p1_init = g_cell{10}(1:3, 4);
+p2_init = g_cell{end}(1:3, 4);
+
+% Center of the valve (Midpoint)
+C = (p1_init + p2_init) / 2;
+
+% Radius of the circle (half the distance between arms)
+R = D / 2; 
+
+% --- 2. Generate Position Trajectory ---
+% Calculate the initial angle of Arm 2 relative to the center
+initial_vector = p2_init - C;
+start_angle = atan2(initial_vector(2), initial_vector(1));
+
+angles = linspace(start_angle, start_angle + target_yaw, num_steps);
+p_traj = zeros(3, num_steps);
+
+for i = 1:num_steps
+    theta = angles(i);
+    % Circular path in XY plane, constant Z height
+    p_traj(1, i) = C(1) + R * cos(theta); % X
+    p_traj(2, i) = C(2) + R * sin(theta); % Y
+    p_traj(3, i) = Z0;                    % Z
+end
+
 
 % --- Setup Parameters ---
 Nq = 10; % Number of Degrees of Freedom
@@ -67,8 +104,9 @@ ub = [qmax;  inf(Nu, 1)];
 % Results
 disp('Optimal Joints:'); disp(q_opt);
 disp('Optimal Inputs:'); disp(u_opt);
-
-
+[g_cell, ~, F, Bq, K] = dyn.FD(q_opt, u_opt);
+    
+g_cell{end}
 
 
 
@@ -142,13 +180,15 @@ function [q_opt, u_opt] = solve_kinetostatics(x0, dyn, envs, lb, ub)
                          @(x) constraint_func(x, dyn, envs), options);
                              
     % Unpack the optimized variables
-    Nq = dyn.ndof;
+    Nq = 10;
     q_opt = x_opt(1:Nq);
     u_opt = x_opt(Nq+1 : end);
+
 end
 
 function cost = objective_func(x, dyn, envs)
     % 1. Unpack q
+    global p_traj
     Nq =10;
     q = x(1:Nq);
     
@@ -156,12 +196,17 @@ function cost = objective_func(x, dyn, envs)
     [g_cell, ~, ~, ~, ~] = dyn.FD(q, zeros(10, 1));
     g_current = g_cell{end}; 
     g_target = g_cell{end}; % Ensure this is defined in your envs
-    
+    g_target(1:3,4)=p_traj(:,1);
+
+   %      0.0001    0.9998   -0.0179   -0.0036
+   %  0.9998   -0.0005   -0.0206    0.1900
+   % -0.0206   -0.0179   -0.9996    1.6998
+   %       0         0         0    1.0000
     % 3. Error Calculation (SE(3) Log Map)
     % Assuming your helper functions: ginv, angle_axis_from_T, log_map, vee
     g_e = ginv(g_target) * g_current; 
     [theta_e, ~] = angle_axis_from_T(g_e);
-    
+    theta_e = 1e-5;
     % The error twist represents the distance in SE(3)
     error_twist = vee(log_map(g_e, theta_e)); 
     
