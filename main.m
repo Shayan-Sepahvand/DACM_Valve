@@ -17,7 +17,9 @@ addpath("./utility/")
 
 % 
 
-%%  
+%% 
+global init_valve_height init_arm_dist
+
 acm = dualACM();
 cnt = controller();
 dyn = dualACM_FD();
@@ -28,50 +30,191 @@ qini = load("qin.mat");
 qini = qini.qqd_opt(end,:);
 tmax = 10;
 q0 = qini(1:10)';
-u = zeros(10,1);
+u0 = zeros(10,1);
 % calcluate initial distance and radius
-
-
+[g_cell, J_cell, F, Bq, K] = dyn.FD(q0, u0);
+p1 = g_cell{10}(1:3, 4); 
+p2 = g_cell{end}(1:3, 4);
+init_valve_height = (p1(3)+p2(3))/2;
+init_arm_dist = norm(p1-p2, 2);
 % 
-[g_cell, J_cell, F, Bq, K] = dyn.FD(q0, u);
 
-c_vec = dyn.get_env_constraint(g_cell{10}, g_cell{end}, J_cell{10}, J_cell{end}, D, Z0)
+% --- Setup Parameters ---
+Nq = 10; % Number of Degrees of Freedom
+Nu = 10; % Number of Actuators
 
-function [c, ceq] = constraint_func(x, dyn)
-    % Unpack variables
-    Nq = dyn.ndof;
-    Nu = dyn.nu;
+% Initialize your objects
+% dyn = ... (Your robot dynamics object)
+% envs = ... (Your environment parameters)
+
+% Initial guesses
+q0 = zeros(Nq, 1); 
+u0 = zeros(Nu, 1); 
+x0 = [q0; u0]; 
+
+% Constraints on joints
+qmin = -100 * ones(Nq, 1);
+qmax =  100 * ones(Nq, 1);
+
+% Bounds for the full state vector x = [q; u]
+% u typically has no bounds, or very large ones
+lb = [qmin; -inf(Nu, 1)];
+ub = [qmax;  inf(Nu, 1)];
+
+% --- Run Solver ---
+[q_opt, u_opt] = solve_kinetostatics(x0, dyn, envs, lb, ub);
+
+% Results
+disp('Optimal Joints:'); disp(q_opt);
+disp('Optimal Inputs:'); disp(u_opt);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+% ================================================================
+function [c, ceq] = constraint_func(x, dyn, envs)
+global init_valve_height init_arm_dist
+    % 1. Unpack variables
+    Nq = 10;
+    Nu = 10;
     q = x(1:Nq);
-    u = x(Nq+1 : Nq+Nu);
-    lambda = x(Nq+Nu+1 : end);
+    u = x(Nq+1 : Nq+Nu);    
     
-    % Get dynamics matrices
-    [g_cell, J_cell, F, Bq, K] = dyn.FD(q0, u);
-    
-    % You need the Jacobian associated with the constraints (A matrix in your eq)
-    A = dyn.get_constraint_jacobian(q); 
+    % 2. Get dynamics matrices (Use the solver's 'q' and 'u', NOT 'q0')
+    [g_cell, ~, F, Bq, K] = dyn.FD(q, u);
     
     % --- EQUALITY CONSTRAINTS (ceq = 0) ---
-    % 1. Kinetostatic equilibrium: Kq - Bu - F - A^T * lambda = 0
-    ceq1 = K*q - Bq*u - F - A'*lambda;
     
-    % 2. Kinematic loop closures: ec(q) = 0
-    ceq2 = dyn.kinematic_loops(q); 
+    % Constraint A: Kinetostatic equilibrium
+    % Physics must balance: K*q = B*u + F
+    ceq_equilibrium = K*q - Bq*u - F;
     
-    % 3. Other equality constraints: ceq(q, X) = 0
-    ceq3 = dyn.other_eq_constraints(q); 
+    % Constraint B: Task Geometry (Valve Turning)
+    % Extract positions of Arm 1 (index 10) and Arm 2 (last index)
+    p1 = g_cell{10}(1:3, 4);
+    p2 = g_cell{end}(1:3, 4);
     
-    % Combine all equality constraints into one vector
-    ceq = [ceq1; ceq2; ceq3];
+    % Distance between arms must remain constant (using squared distance)
+    dist_err = (p1 - p2)' * (p1 - p2) - init_arm_dist^2;
+    
+    % Both arms must stay at the same global Z height
+    z1_err = p1(3) - init_valve_height;
+    z2_err = p2(3) - init_valve_height;
+    
+    % Combine all equalities
+    ceq = [ceq_equilibrium; 
+           dist_err; 
+           z1_err; 
+           z2_err];
     
     % --- INEQUALITY CONSTRAINTS (c <= 0) ---
-    % 4. cin(q, X) <= 0
-    c1 = dyn.ineq_constraints(q); 
-    
-    % Combine all inequality constraints
-    c = [c1];
+    c = []; % Empty if you have no collisions or joint limits here
 end
 
 %% 
+function [q_opt, u_opt] = solve_kinetostatics(x0, dyn, envs, lb, ub)
+    % Optimization Options
+    options = optimoptions('fmincon', ...
+        'Display', 'iter', ...
+        'Algorithm', 'sqp', ...
+        'MaxFunctionEvaluations', 5000, ...
+        'ConstraintTolerance', 1e-6);
+    
+    % Call fmincon
+    % @(x) objective_func(x, dyn, envs) passes extra parameters to the cost function
+    % @(x) constraint_func(x, dyn, envs) passes extra parameters to the constraints
+    [x_opt, ~] = fmincon(@(x) objective_func(x, dyn, envs), ...
+                         x0, [], [], [], [], lb, ub, ...
+                         @(x) constraint_func(x, dyn, envs), options);
+                             
+    % Unpack the optimized variables
+    Nq = dyn.ndof;
+    q_opt = x_opt(1:Nq);
+    u_opt = x_opt(Nq+1 : end);
+end
+
+function cost = objective_func(x, dyn, envs)
+    % 1. Unpack q
+    Nq =10;
+    q = x(1:Nq);
+    
+    % 2. Get Forward Kinematics (u doesn't affect pose, so we use zeros)
+    [g_cell, ~, ~, ~, ~] = dyn.FD(q, zeros(10, 1));
+    g_current = g_cell{end}; 
+    g_target = g_cell{end}; % Ensure this is defined in your envs
+    
+    % 3. Error Calculation (SE(3) Log Map)
+    % Assuming your helper functions: ginv, angle_axis_from_T, log_map, vee
+    g_e = ginv(g_target) * g_current; 
+    [theta_e, ~] = angle_axis_from_T(g_e);
+    
+    % The error twist represents the distance in SE(3)
+    error_twist = vee(log_map(g_e, theta_e)); 
+    
+    % Return scalar cost
+    cost = 0.5 * norm(error_twist)^2;
+end
 
 
+
+function log_g = log_map(g, theta)
+    % Compute the logarithm of the matrix g based on the given formula
+
+    % Identity matrix of the same size as g
+    I4 = eye(4,4);  
+
+    % Compute trigonometric terms
+    csc_theta2 = csc(theta / 2);
+    sec_theta2 = sec(theta / 2);
+    
+    % Compute coefficients
+    coeff = (1/8) * csc_theta2^3 * sec_theta2;
+    
+    % Compute matrix terms
+    term1 = (theta * cos(2*theta) - sin(2*theta)) * I4;
+    term2 = (theta * cos(theta) + 2*theta * cos(2*theta) - sin(theta) - sin(2*theta)) * g;
+    term3 = (2*theta * cos(theta) + theta * cos(2*theta) - sin(theta) - sin(2*theta)) * (g*g);
+    term4 = (theta * cos(theta) - sin(theta)) * (g*g*g);
+    
+    % Compute the final log(g)
+    log_g = coeff * (term1 - term2 + term3 - term4);
+end
+
+
+function [theta, w] = angle_axis_from_T(T)
+    R = T(1:3, 1:3); % Extract rotation matrix
+    theta = acos(max(min((trace(R) - 1) / 2, 1), -1)); % Compute rotation angle
+
+    if abs(theta) < 1e-6
+        w = [0; 0; 0]; % No rotation
+    else
+        w = (1 / (2 * sin(theta))) * [R(3,2) - R(2,3); R(1,3) - R(3,1); R(2,1) - R(1,2)];
+    end
+end
+
+function g = ginv(g) % optimized on 31.05.2022
+g = [ g(1,1), g(2,1), g(3,1), - g(1,1)*g(1,4) - g(2,1)*g(2,4) - g(3,1)*g(3,4);...
+      g(1,2), g(2,2), g(3,2), - g(1,2)*g(1,4) - g(2,2)*g(2,4) - g(3,2)*g(3,4);...
+      g(1,3), g(2,3), g(3,3), - g(1,3)*g(1,4) - g(2,3)*g(2,4) - g(3,3)*g(3,4);...
+      0, 0, 0, 1];
+end
+
+function yhat = vee(y)
+         
+    yhat = [0.5*(y(3,2) - y(2,3)); 0.5*(y(1,3) - y(3,1)); 0.5*(y(2,1) - y(1,2)); y(1:3, 4)];% se(3) to [6,1]
+
+end
