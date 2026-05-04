@@ -45,7 +45,7 @@ init_arm_dist = norm(p1-p2, 2);
 % --- Parameters ---
 D = init_arm_dist;                 % init_arm_dist
 Z0 =init_valve_height;                % init_valve_height
-target_yaw = deg2rad(45);   % 45 degrees
+target_yaw = deg2rad(5);   % 45 degrees
 num_steps = 20;
 
 % --- 1. Find the Valve Center and Radius ---
@@ -80,7 +80,7 @@ end
 % --- Setup Parameters ---
 global init_valve_height init_arm_dist p_traj
 
-N = 10; % Number of samples in the trajectory
+N = 1; % Number of samples in the trajectory
 Nq = 10; % Number of Degrees of Freedom
 Nu = 8;  % Number of Actuators
 
@@ -89,14 +89,12 @@ Nu = 8;  % Number of Actuators
 % envs = ... 
 
 % Initial guess (We stack the guess N times)
-q0 = zeros(Nq, 1); 
-u0 = zeros(Nu, 1); 
 x0_step = [q0; u0];
 x0 = repmat(x0_step, N, 1); % 360x1 vector for N=20
 
 % Constraints on joints (Repeated N times)
-qmin = -100 * ones(Nq, 1);
-qmax =  100 * ones(Nq, 1);
+qmin = -inf * ones(Nq, 1);
+qmax =  inf * ones(Nq, 1);
 lb_step = [qmin; -inf(Nu, 1)];
 ub_step = [qmax;  inf(Nu, 1)];
 
@@ -109,22 +107,24 @@ ub = repmat(ub_step, N, 1);
 % Results
 disp('Optimization Finished!');
 
-
+[g_cell, ~, F, Bq, K] = dyn.FD(Q_opt, U_opt);
+g_cell{end}
+p_traj(:, end)
 % ================================================================
 %% Solver Function
 function [Q_opt, U_opt] = solve_trajectory(x0, dyn, N, Nq, Nu, lb, ub)
     % Optimization Options
     options = optimoptions('fmincon', ...
         'Display', 'iter', ...
-        'Algorithm', 'sqp', ...
+        'Algorithm', 'interior-point', ...
         'MaxFunctionEvaluations', 50000, ... 
-        'ConstraintTolerance', 1e-5);
-    
+        'ConstraintTolerance', 1e-3);
+
     % Notice we now pass 'dyn' into the path_objective
     [x_opt, ~] = fmincon(@(x) path_objective(x, dyn, N, Nq, Nu), ...
                          x0, [], [], [], [], lb, ub, ...
                          @(x) path_constraints(x, dyn, N, Nq, Nu), options);
-                             
+
     % Unpack the huge x vector back into matrices
     x_mat = reshape(x_opt, Nq + Nu, N);
     Q_opt = x_mat(1:Nq, :);
@@ -137,38 +137,38 @@ end
 %% Objective Function
 function cost = path_objective(x, dyn, N, Nq, Nu)
     global p_traj
-    
+
     % Reshape the flat vector into a matrix for easy indexing
     x_mat = reshape(x, Nq + Nu, N);
     Q = x_mat(1:Nq, :);
     U = x_mat(Nq+1:end, :);
-    
+
     % 1. Calculate Smoothness Cost (Keep weights relatively low)
     Wq = eye(Nq) * 1.0; 
     Wu = eye(Nu) * 0.1;
-    
+
     cost_smoothness = 0;
     for k = 1:N-1
         dq = Q(:, k+1) - Q(:, k);
         du = U(:, k+1) - U(:, k);
         cost_smoothness = cost_smoothness + dq'*Wq*dq + du'*Wu*du;
     end
-    
+
     % 2. Calculate Final Pose Error Cost (Position Only!)
     q_final = Q(:, N);
     u_final = U(:, N);
-    
+
     % Get Forward Kinematics for the final step
     [g_cell, ~, ~, ~, ~] = dyn.FD(q_final, u_final);
     p_current = g_cell{end}(1:3, 4); % Extract XYZ of the second arm
-    
+
     % Target position is the final point in your trajectory
     p_target = p_traj(:, end); 
-    
+
     % Euclidean distance squared
     pos_error = p_current - p_target;
-    cost_final = pos_error' * pos_error; 
-    
+    cost_final = 0.5*(pos_error' * pos_error)^2; 
+
     % 3. Combine Costs
     % Make W_final MASSIVE so the solver prioritize the goal over standing still
     W_final = 1e6; 
@@ -179,32 +179,32 @@ end
 %% Constraint Function (Equation 19)
 function [c, ceq] = path_constraints(x, dyn, N, Nq, Nu)
     global init_valve_height init_arm_dist
-    
+
     x_mat = reshape(x, Nq + Nu, N);
     Q = x_mat(1:Nq, :);
     U = x_mat(Nq+1:end, :);
-    
+
     ceq = [];
     c = []; 
-    
+
     % Loop through every timestep
     for k = 1:N
         q = Q(:, k);
         u = U(:, k);
-        
+
         [g_cell, ~, F, Bq, K] = dyn.FD(q, u);
-        
+
         % 1. Kinetostatic Equilibrium
         ceq = [ceq; K*q - Bq*u - F];
-        
+
         % 2. Task Geometry
         p1 = g_cell{10}(1:3, 4);
         p2 = g_cell{end}(1:3, 4);
-        
+
         dist_err = (p1 - p2)' * (p1 - p2) - init_arm_dist^2;
         z1_err = p1(3) - init_valve_height;
         z2_err = p2(3) - init_valve_height;
-        
+
         ceq = [ceq; dist_err; z1_err; z2_err];
     end
     % The final pose equality constraint has been removed from here 
@@ -222,9 +222,9 @@ end
 
 
 
-
-
-% ------------------------------------------------------------------------
+% 
+% 
+% % ------------------------------------------------------------------------
 % % --- Setup Parameters ---
 % Nq = 10; % Number of Degrees of Freedom
 % Nu = 8; % Number of Actuators
@@ -256,7 +256,7 @@ end
 % [g_cell, ~, F, Bq, K] = dyn.FD(q_opt, u_opt);
 % 
 % g_cell{end}
-% 
+% p_traj(:, end)
 % 
 % 
 % 
@@ -317,9 +317,9 @@ end
 %     % Optimization Options
 %     options = optimoptions('fmincon', ...
 %         'Display', 'iter', ...
-%         'Algorithm', 'sqp', ...
+%         'Algorithm', 'interior-point', ...
 %         'MaxFunctionEvaluations', 5000, ...
-%         'ConstraintTolerance', 1e-6);
+%         'ConstraintTolerance', 1e-3);
 % 
 %     % Call fmincon
 %     % @(x) objective_func(x, dyn, envs) passes extra parameters to the cost function
@@ -356,53 +356,53 @@ end
 %     % Return scalar cost
 %     cost = 0.5 * norm(error_twist)^2;
 % end
-
-
-
-function log_g = log_map(g, theta)
-    % Compute the logarithm of the matrix g based on the given formula
-
-    % Identity matrix of the same size as g
-    I4 = eye(4,4);  
-
-    % Compute trigonometric terms
-    csc_theta2 = csc(theta / 2);
-    sec_theta2 = sec(theta / 2);
-    
-    % Compute coefficients
-    coeff = (1/8) * csc_theta2^3 * sec_theta2;
-    
-    % Compute matrix terms
-    term1 = (theta * cos(2*theta) - sin(2*theta)) * I4;
-    term2 = (theta * cos(theta) + 2*theta * cos(2*theta) - sin(theta) - sin(2*theta)) * g;
-    term3 = (2*theta * cos(theta) + theta * cos(2*theta) - sin(theta) - sin(2*theta)) * (g*g);
-    term4 = (theta * cos(theta) - sin(theta)) * (g*g*g);
-    
-    % Compute the final log(g)
-    log_g = coeff * (term1 - term2 + term3 - term4);
-end
-
-
-function [theta, w] = angle_axis_from_T(T)
-    R = T(1:3, 1:3); % Extract rotation matrix
-    theta = acos(max(min((trace(R) - 1) / 2, 1), -1)); % Compute rotation angle
-
-    if abs(theta) < 1e-6
-        w = [0; 0; 0]; % No rotation
-    else
-        w = (1 / (2 * sin(theta))) * [R(3,2) - R(2,3); R(1,3) - R(3,1); R(2,1) - R(1,2)];
-    end
-end
-
-function g = ginv(g) % optimized on 31.05.2022
-g = [ g(1,1), g(2,1), g(3,1), - g(1,1)*g(1,4) - g(2,1)*g(2,4) - g(3,1)*g(3,4);...
-      g(1,2), g(2,2), g(3,2), - g(1,2)*g(1,4) - g(2,2)*g(2,4) - g(3,2)*g(3,4);...
-      g(1,3), g(2,3), g(3,3), - g(1,3)*g(1,4) - g(2,3)*g(2,4) - g(3,3)*g(3,4);...
-      0, 0, 0, 1];
-end
-
-function yhat = vee(y)
-         
-    yhat = [0.5*(y(3,2) - y(2,3)); 0.5*(y(1,3) - y(3,1)); 0.5*(y(2,1) - y(1,2)); y(1:3, 4)];% se(3) to [6,1]
-
-end
+% 
+% 
+% 
+% function log_g = log_map(g, theta)
+%     % Compute the logarithm of the matrix g based on the given formula
+% 
+%     % Identity matrix of the same size as g
+%     I4 = eye(4,4);  
+% 
+%     % Compute trigonometric terms
+%     csc_theta2 = csc(theta / 2);
+%     sec_theta2 = sec(theta / 2);
+% 
+%     % Compute coefficients
+%     coeff = (1/8) * csc_theta2^3 * sec_theta2;
+% 
+%     % Compute matrix terms
+%     term1 = (theta * cos(2*theta) - sin(2*theta)) * I4;
+%     term2 = (theta * cos(theta) + 2*theta * cos(2*theta) - sin(theta) - sin(2*theta)) * g;
+%     term3 = (2*theta * cos(theta) + theta * cos(2*theta) - sin(theta) - sin(2*theta)) * (g*g);
+%     term4 = (theta * cos(theta) - sin(theta)) * (g*g*g);
+% 
+%     % Compute the final log(g)
+%     log_g = coeff * (term1 - term2 + term3 - term4);
+% end
+% 
+% 
+% function [theta, w] = angle_axis_from_T(T)
+%     R = T(1:3, 1:3); % Extract rotation matrix
+%     theta = acos(max(min((trace(R) - 1) / 2, 1), -1)); % Compute rotation angle
+% 
+%     if abs(theta) < 1e-6
+%         w = [0; 0; 0]; % No rotation
+%     else
+%         w = (1 / (2 * sin(theta))) * [R(3,2) - R(2,3); R(1,3) - R(3,1); R(2,1) - R(1,2)];
+%     end
+% end
+% 
+% function g = ginv(g) % optimized on 31.05.2022
+% g = [ g(1,1), g(2,1), g(3,1), - g(1,1)*g(1,4) - g(2,1)*g(2,4) - g(3,1)*g(3,4);...
+%       g(1,2), g(2,2), g(3,2), - g(1,2)*g(1,4) - g(2,2)*g(2,4) - g(3,2)*g(3,4);...
+%       g(1,3), g(2,3), g(3,3), - g(1,3)*g(1,4) - g(2,3)*g(2,4) - g(3,3)*g(3,4);...
+%       0, 0, 0, 1];
+% end
+% 
+% function yhat = vee(y)
+% 
+%     yhat = [0.5*(y(3,2) - y(2,3)); 0.5*(y(1,3) - y(3,1)); 0.5*(y(2,1) - y(1,2)); y(1:3, 4)];% se(3) to [6,1]
+% 
+% end
