@@ -109,9 +109,6 @@ ub = repmat(ub_step, N, 1);
 % Results
 disp('Optimization Finished!');
 
-[g_cell, ~, F, Bq, K] = dyn.FD(Q_opt, U_opt);
-
-g_cell{end}
 
 % ================================================================
 %% Solver Function
@@ -136,6 +133,8 @@ end
 
 % ================================================================
 %% Objective Function (Equation 20 + Final Pose Cost)
+% ================================================================
+%% Objective Function
 function cost = path_objective(x, dyn, N, Nq, Nu)
     global p_traj
     
@@ -144,7 +143,7 @@ function cost = path_objective(x, dyn, N, Nq, Nu)
     Q = x_mat(1:Nq, :);
     U = x_mat(Nq+1:end, :);
     
-    % 1. Calculate Smoothness Cost
+    % 1. Calculate Smoothness Cost (Keep weights relatively low)
     Wq = eye(Nq) * 1.0; 
     Wu = eye(Nu) * 0.1;
     
@@ -155,33 +154,24 @@ function cost = path_objective(x, dyn, N, Nq, Nu)
         cost_smoothness = cost_smoothness + dq'*Wq*dq + du'*Wu*du;
     end
     
-    % 2. Calculate Final Pose Error Cost (at k = N)
+    % 2. Calculate Final Pose Error Cost (Position Only!)
     q_final = Q(:, N);
     u_final = U(:, N);
     
     % Get Forward Kinematics for the final step
     [g_cell, ~, ~, ~, ~] = dyn.FD(q_final, u_final);
-    g_current = g_cell{end}; 
+    p_current = g_cell{end}(1:3, 4); % Extract XYZ of the second arm
     
-    g_target = g_current; 
-    % Note: Changed p_traj(:,1) to p_traj(:,end) so it targets the END of the path
-    g_target(1:3,4) = p_traj(:, end); 
+    % Target position is the final point in your trajectory
+    p_target = p_traj(:, end); 
     
-    % SE(3) Error calculation
-    g_e = ginv(g_target) * g_current; 
-    [theta_e, ~] = angle_axis_from_T(g_e);
-    
-    % User note: overriding theta_e to 1e-5. If you do this, log_map might not
-    % accurately reflect the rotation error, but I have left it as requested.
-    theta_e = 1e-5; 
-    
-    error_twist = vee(log_map(g_e, theta_e)); 
-    cost_final = 0.5 * norm(error_twist)^2;
+    % Euclidean distance squared
+    pos_error = p_current - p_target;
+    cost_final = pos_error' * pos_error; 
     
     % 3. Combine Costs
-    % Apply a large weight (e.g., 1000) to the final pose cost so the solver 
-    % prioritizes reaching the goal over keeping the joints perfectly still.
-    W_final = 10; 
+    % Make W_final MASSIVE so the solver prioritize the goal over standing still
+    W_final = 1e6; 
     cost = cost_smoothness + (W_final * cost_final);
 end
 
