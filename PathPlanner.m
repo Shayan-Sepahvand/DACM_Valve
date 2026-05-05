@@ -90,18 +90,18 @@ classdef PathPlanner
             [g_cell, ~, ~, ~, ~] = dyn.FD(q_final, u_final);
             g_current = g_cell{end};
 
-            % FIX 5: Initialise g_target as a proper 4×4 identity before
-            %         writing only the translation column.
-            g_target         = eye(4);
-            g_target(1:3, 4) = obj.PARAMS.g_des(:, end);
 
-            g_e          = cnt.ginv(g_target) * g_current;
-            theta_e      = 1e-5;           % orientation ignored by design
-            error_twist  = cnt.vee(cnt.log_map(g_e, theta_e));
-            cost_final   = 0.5 * norm(error_twist)^2;
+% Extract direct R3 positions
+            p_current = g_current(1:3, 4);
+            p_target = obj.PARAMS.g_des(1:3, 4, end); 
+            
+            % Calculate pure positional error (Euclidean distance squared)
+            pos_error = p_target - p_current;
+            
+            cost_final   = 0.5 * norm(pos_error)^2;
 
             % 3. Weighted sum — W_final is large so goal-reaching dominates
-            W_final = 1e1;
+            W_final = 1e3;
             cost = cost_smoothness + W_final * cost_final;
         end
         % ────────────────────────────────────────────────────────────────────

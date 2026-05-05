@@ -420,6 +420,45 @@ classdef dualACM_FD < dualACM
             
         end
 
+        function Gamma_principal = get_principal_twist(obj, Gamma)
+            % 1. Use your existing function to get the target transformation 'g'
+            % (We pass Gamma twice just to satisfy your function's signature)
+            [g, ~, ~] = variable_expmap_gTgTgd(Gamma, Gamma); 
+            
+            R = g(1:3, 1:3);
+            p = g(1:3, 4);
+            
+            % 2. Find the principal rotation angle (guaranteed between 0 and pi)
+            theta = acos((trace(R) - 1) / 2);
+            
+            if theta < 1e-6
+                % If there is essentially zero rotation, the twist is just pure translation
+                Gamma_principal = [0; 0; 0; p];
+                return;
+            end
+            
+            % 3. Extract the principal rotation axis (omega)
+            omega_hat = (R - R') / (2 * sin(theta));
+            omega = [omega_hat(3,2); omega_hat(1,3); omega_hat(2,1)];
+            
+            % 4. Calculate the V_inverse matrix for the new principal angle
+            % This handles the non-linear coupling that broke the previous attempt
+            omega_hat_sq = omega_hat * omega_hat;
+            V_inv = eye(3) - 0.5 * theta * omega_hat + ...
+                    (1 - (theta * cos(theta/2)) / (2 * sin(theta/2))) * omega_hat_sq;
+                    
+            % 5. Calculate the true principal translational twist component
+            v_theta = V_inv * p;
+            
+            % 6. Assemble the principal Gamma (smaller, identical pose)
+            Gamma_principal = [omega * theta; v_theta];
+            
+            % Make sure it's a column vector if your original was a column vector
+            if size(Gamma, 1) == 1
+                Gamma_principal = Gamma_principal'; 
+            end
+        end
+
         % ================================================================================
 
     end

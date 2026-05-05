@@ -31,7 +31,10 @@ qini = qini.qqd_opt(end,:);
 tmax = 10;
 q0 = qini(1:10)';
 u0 = zeros(10,1);
-% calcluate initial distance and radius
+
+
+q0(1:6) = dyn.get_principal_twist(q0(1:6));
+
 [g_cell, J_cell, F, Bq, K] = dyn.FD(q0, u0);
 p1 = g_cell{10}(1:3, 4); 
 p2 = g_cell{end}(1:3, 4);
@@ -79,7 +82,7 @@ params.g_des = p_traj;
 
 % ────────────────────────────────────────────────────────────────────────────────────────────────────
 % obtain a warm start for the path planning problem
-q0 = zeros(10,1);
+% q0 = zeros(10,1);
 % u0 = zeros(8,1);
 x0 = [q0;u0];
 kin = kinostatic(q0, u0, params);

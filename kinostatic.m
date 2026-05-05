@@ -32,9 +32,9 @@ classdef kinostatic
         function [q_opt, u_opt] = solve_kinetostatics(obj, dyn, cnt)
             options = optimoptions('fmincon', ...
                 'Display', 'iter', ...
-                'Algorithm', 'interior-point', ...
-                'MaxFunctionEvaluations', 50000, ...
-                'ConstraintTolerance', 1e-3);
+                'Algorithm', 'sqp', ...
+                'MaxFunctionEvaluations', 100000, ...
+                'ConstraintTolerance', 1e-4);
         
             % CORRECTION: Pass 'x' into the objective and constraint functions, 
             % and make sure 'obj' is passed to the constraint function.
@@ -56,12 +56,17 @@ classdef kinostatic
             % CORRECTION: Evaluate FD using the current 'q' and 'u', not obj.q0 and obj.u0
             [g_cell, ~, ~, ~, ~] = dyn.FD(q, u);
             g_current = g_cell{end}; 
-            g_target(1:3,4) = obj.PARAMS.g_des(:,end);
-            g_e = cnt.ginv(g_target) * g_current; 
-            % [theta_e, ~] = angle_axis_from_T(g_e);
-            theta_e = 1e-5;% we do not care about the orientation
-            error_twist = cnt.vee(cnt.log_map(g_e, theta_e)); 
-            cost = 0.5 * norm(error_twist)^2;
+            % Extract direct R3 positions
+            p_current = g_current(1:3, 4);
+            p_target = obj.PARAMS.g_des(1:3, 4, end); 
+            
+            % Calculate pure positional error (Euclidean distance squared)
+            pos_error = p_target - p_current;
+            
+            % Apply a large weight to force the solver to prioritize this
+            % heavily against the constraint tolerances.
+            W_pos = 10000; 
+            cost = W_pos * (pos_error' * pos_error);
         end
  % ────────────────────────────────────────────────────────────────────────────────────────────────────
         % CORRECTION: Return [c, ceq] for fmincon. Added 'obj' and 'x' as input arguments.
