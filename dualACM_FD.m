@@ -147,37 +147,64 @@ classdef dualACM_FD < dualACM
             %% End of Discrete Kinematics and Calculation of M and C1, and F
             % ==================================================================
             q_here = q(7:8);
-            % qd_here = qd(7:8);
-            % Bq   = zeros(10,8); %10 states, 8 control inputs (4 uav + 2 arm 1 + 2 arm2)
             J_here = J_cell{1}(1:6,:);
             S_here = J_here(:,1:6);
-            % B_here = eye(6);
-            % Bq(1:6,1:6) = S_here'*B_here; %The reason for S is that it maps the uav wrench to the joint space
-            % # Consider the underactuation platform
-            Bq = zeros(10, 8); %diag(Bm, Ba1, Ba2)
-            % # Constants
-            rm = 0.23;
-            kd = 0.01;
-            % # Gamma matrix for underactuation platform
-            gamma_m =  [0,  rm,   0, -rm;
-                       -rm,   0,  rm,   0;
-                        kd, -kd,  kd, -kd;
-                         0,   0,   0,   0;
-                         0,   0,   0,   0;
-                         1,   1,   1,   1;];
+            Bq = zeros(10, 10); %diag(Bm, Ba1, Ba2)
+            % % # Constants
+            % rm = 0.23;
+            % kd = 0.01;
+            % % # Gamma matrix for underactuation platform
+            % gamma_m =  [0,  rm,   0, -rm;
+            %            -rm,   0,  rm,   0;
+            %             kd, -kd,  kd, -kd;
+            %              0,   0,   0,   0;
+            %              0,   0,   0,   0;
+            %              1,   1,   1,   1;];
+            % %6 by 4
+            % Bm = gamma_m; 
 
-            % R_b =  g_cell{2}(1:3,1:3);
-            % R_b_bar = eye(6, 6);
-            % T_b = euler_rates_to_angular_velocity(q(1), q(2), q(3));
-            % R_b_bar(1:3, 1:3) = T_b' * R_b;
-            % R_b_bar(4:end, 4:end) = R_b; 
-
-
-            Bm = gamma_m; %6 by 4
-            Bq(1:6, 1:4) = S_here'*Bm;   
-
-
-            % ==========================================================
+                        % Base parameters
+            rm = 0.23;    % Arm length (m)
+            kd = 0.01;    % Drag-to-thrust ratio
+            alpha = 0.3;  % Tilt angle of the rotors in radians (approx 17 degrees)
+            
+            % Initialize an empty 6x6 Gamma matrix
+            gamma_m = zeros(6, 6);
+            
+            % Loop through all 6 rotors to calculate their forces and torques
+            for i = 1:6
+                % Angle of the rotor arm on the XY plane (0, 60, 120, 180, 240, 300 degrees)
+                theta = (i - 1) * (pi / 3); 
+                
+                % Alternating spin direction (1 for CCW, -1 for CW)
+                spin_dir = (-1)^(i-1); 
+                
+                % Position vector of the rotor relative to the center of mass
+                p_i = [rm * cos(theta); 
+                       rm * sin(theta); 
+                       0];
+                       
+                % Thrust vector (tilted by alpha around the arm's axis)
+                % This alternates the tilt inward/outward or sideways depending on configuration
+                v_i = [ -sin(alpha) * sin(theta);
+                         sin(alpha) * cos(theta);
+                         cos(alpha) ];
+                         
+                % 1. Forces (Fx, Fy, Fz)
+                F_i = v_i;
+                
+                % 2. Torques (Tau_x, Tau_y, Tau_z)
+                % Torque = (Position x Force) + Drag Torque
+                Tau_i = cross(p_i, F_i) + spin_dir * kd * v_i;
+                
+                % Populate the i-th column of the Gamma matrix
+                % Ordering matches your original: [Torques; Forces]
+                gamma_m(:, i) = [Tau_i; F_i];
+            end
+            
+            % disp('Fully Actuated Tilted Hexarotor Gamma Matrix:');
+            % disp(gamma_m);
+            Bq(1:6, 1:6) = S_here'*gamma_m;   
 
             % ==================================================================
             % Calculating the unit vector of the tangent to the backbone and mapping from tendon tension to force applied to the backbone 
@@ -196,7 +223,7 @@ classdef dualACM_FD < dualACM
             Btau(1:3) = Btau(1:3)/Lscale;
             for k=1:nip %iterates through signigicant points
                 if Ws(k)>0
-                    Bq(7,5)  = Bq(7,5) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
+                    Bq(7,7)  = Bq(7,7) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
                 end
             end
             % ==================================================================
@@ -219,7 +246,7 @@ classdef dualACM_FD < dualACM
 
             for k=1:nip %iterates through signigicant points
                 if Ws(k)>0
-                    Bq(8,6)  = Bq(8,6) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
+                    Bq(8,8)  = Bq(8,8) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
                 end
             end
 
@@ -312,7 +339,7 @@ classdef dualACM_FD < dualACM
             Btau(1:3) = Btau(1:3)/Lscale;
             for k=1:nip %iterates through signigicant points
                 if Ws(k)>0
-                    Bq(9,7)  = Bq(9,7) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
+                    Bq(9,9)  = Bq(9,9) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
                 end
             end
             
@@ -330,7 +357,7 @@ classdef dualACM_FD < dualACM
             Btau(1:3) = Btau(1:3)/Lscale;
             for k=1:nip %iterates through signigicant points
                 if Ws(k)>0
-                    Bq(10,8)  = Bq(10,8) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
+                    Bq(10,10)  = Bq(10,10) + Ws(k)*B_here'*Btau*Lscale; %scaled back for addition
                 end
             end
 

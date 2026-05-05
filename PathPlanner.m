@@ -1,7 +1,7 @@
 classdef PathPlanner
     properties
-        Nq = 10;
-        Nu = 8;
+        Nq;
+        Nu;
         Nstep;
         qmin;
         qmax;
@@ -48,7 +48,7 @@ classdef PathPlanner
             options = optimoptions('fmincon', ...
                 'Display',                'iter', ...
                 'Algorithm',              'interior-point', ...
-                'MaxFunctionEvaluations', 10000, ...
+                'MaxFunctionEvaluations', 50000, ...
                 'ConstraintTolerance',    1e-3);
 
             % FIX 2: 'cnt' is now passed through from the argument list above.

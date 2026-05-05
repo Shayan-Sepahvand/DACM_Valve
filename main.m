@@ -30,7 +30,7 @@ qini = load("./data/qin.mat");
 qini = qini.qqd_opt(end,:);
 tmax = 10;
 q0 = qini(1:10)';
-u0 = zeros(8,1);
+u0 = zeros(10,1);
 % calcluate initial distance and radius
 [g_cell, J_cell, F, Bq, K] = dyn.FD(q0, u0);
 p1 = g_cell{10}(1:3, 4); 
@@ -77,13 +77,10 @@ end
 
 params.g_des = p_traj;
 
-
-
-
 % ────────────────────────────────────────────────────────────────────────────────────────────────────
 % obtain a warm start for the path planning problem
 q0 = zeros(10,1);
-u0 = zeros(8,1);
+% u0 = zeros(8,1);
 x0 = [q0;u0];
 kin = kinostatic(q0, u0, params);
 [q_opt, u_opt] = kin.solve_kinetostatics(dyn, cnt);

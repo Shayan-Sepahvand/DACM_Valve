@@ -1,7 +1,7 @@
 classdef kinostatic
     properties
-        Nq = 10; 
-        Nu = 8;
+        Nq; 
+        Nu;
         qmin;
         qmax;
         lb;
@@ -32,8 +32,8 @@ classdef kinostatic
         function [q_opt, u_opt] = solve_kinetostatics(obj, dyn, cnt)
             options = optimoptions('fmincon', ...
                 'Display', 'iter', ...
-                'Algorithm', 'sqp', ...
-                'MaxFunctionEvaluations', 5000, ...
+                'Algorithm', 'interior-point', ...
+                'MaxFunctionEvaluations', 50000, ...
                 'ConstraintTolerance', 1e-3);
         
             % CORRECTION: Pass 'x' into the objective and constraint functions, 
