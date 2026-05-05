@@ -97,11 +97,12 @@ disp('des tip pose:'); disp(p_traj(:,end));
 
 xf = [q_opt; u_opt]; 
 % ────────────────────────────────────────────────────────────────────────────────────────────────────
-for k = 0:1:Nstep-1
-    xk{k} = x0 .* (1-(k/Nstep)) + ((k/Nstep).*xf);
+% FIXED — shift index to 1-based
+for k = 1:Nstep
+    xk{k} = x0 .* (1 - ((k-1)/(Nstep-1))) + (((k-1)/(Nstep-1)) .* xf);
 end
-xk = cell2mat(xk);          % → size: [numel(x0), Nstep]
-xk = reshape(xk, [], 1);    % FIX: square brackets, explicit 1×N flat vector
+xk = cell2mat(xk);   % → [numel(x0), Nstep]
+xk = reshape(xk, [], 1);
 % ────────────────────────────────────────────────────────────────────────────────────────────────────
 planner = PathPlanner(q0, u0, params);
 [q_opt, u_opt] = planner.solve_trajectory(xk,dyn, cnt);
