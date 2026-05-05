@@ -48,7 +48,7 @@ classdef PathPlanner
             options = optimoptions('fmincon', ...
                 'Display',                'iter', ...
                 'Algorithm',              'interior-point', ...
-                'MaxFunctionEvaluations', 50000, ...
+                'MaxFunctionEvaluations', 10000, ...
                 'ConstraintTolerance',    1e-3);
 
             % FIX 2: 'cnt' is now passed through from the argument list above.
@@ -101,7 +101,7 @@ classdef PathPlanner
             cost_final   = 0.5 * norm(error_twist)^2;
 
             % 3. Weighted sum — W_final is large so goal-reaching dominates
-            W_final = 1e3;
+            W_final = 1e1;
             cost = cost_smoothness + W_final * cost_final;
         end
         % ────────────────────────────────────────────────────────────────────

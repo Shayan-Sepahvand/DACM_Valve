@@ -149,8 +149,8 @@ classdef dualACM_FD < dualACM
             q_here = q(7:8);
             % qd_here = qd(7:8);
             % Bq   = zeros(10,8); %10 states, 8 control inputs (4 uav + 2 arm 1 + 2 arm2)
-            % J_here = J_cell{1}(1:6,:);
-            % S_here = J_here(:,1:6);
+            J_here = J_cell{1}(1:6,:);
+            S_here = J_here(:,1:6);
             % B_here = eye(6);
             % Bq(1:6,1:6) = S_here'*B_here; %The reason for S is that it maps the uav wrench to the joint space
             % # Consider the underactuation platform
@@ -174,7 +174,7 @@ classdef dualACM_FD < dualACM
 
 
             Bm = gamma_m; %6 by 4
-            Bq(1:6, 1:4) = Bm;   
+            Bq(1:6, 1:4) = S_here'*Bm;   
 
 
             % ==========================================================
