@@ -18,7 +18,6 @@ addpath("./utility/")
 % 
 
 %% 
-global init_valve_height init_arm_dist p_traj
 
 acm = dualACM();
 cnt = controller();
@@ -28,7 +27,6 @@ envs2 = env2();
 
 qini = load("./data/qin.mat");
 qini = qini.qqd_opt(end,:);
-tmax = 10;
 q0 = qini(1:10)';
 u0 = zeros(10,1);
 
@@ -48,7 +46,7 @@ init_arm_dist = norm(p1-p2, 2);
 % --- Parameters ---
 params.init_arm_dist = init_arm_dist;                 % init_arm_dist
 params.init_valve_height = init_valve_height;                % init_valve_height
-target_yaw = deg2rad(20);   % 45 degrees
+target_yaw = deg2rad(20);   % 20 degrees
 Nstep = 20;
 params.Nstep = Nstep;
 % --- 1. Find the Valve Center and Radius ---
@@ -79,7 +77,7 @@ for i = 1:Nstep
 end
 
 params.g_des = p_traj;
-
+% plot3(p_traj(1,:), p_traj(2,:), p_traj(3,:))
 % ────────────────────────────────────────────────────────────────────────────────────────────────────
 % obtain a warm start for the path planning problem
 % q0 = zeros(10,1);
@@ -112,3 +110,10 @@ disp('Optimal Inputs:'); disp(u_opt);
 [g_cell, ~, F, Bq, K] = dyn.FD(q_opt(:,end), u_opt(:,end));
 disp('tip pose:'); disp(g_cell{end});
 disp('des tip pose:'); disp(p_traj(:,end));
+
+
+
+   % -0.0817    0.8079   -0.5836   -0.0140
+   %  0.3618   -0.5216   -0.7727    0.1896
+   % -0.9287   -0.2743   -0.2497    1.6998
+   %       0         0         0    1.0000
