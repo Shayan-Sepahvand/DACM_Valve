@@ -79,7 +79,7 @@ params.R_contact_2 = max(params.R_contact_2, 1e-6);
 % Soft costs: path tracking, penetration/contact radius, opposite grasp.
 params.use_penetration_constraints = false;  % keep soft
 params.use_penetration_cost        = true;
-params.use_distance_constraint     = false;
+params.use_distance_constraint     = true;
 params.use_opposite_grasp_cost     = true;
 params.use_p1_path_tracking        = true;
 
