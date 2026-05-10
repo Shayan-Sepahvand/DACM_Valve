@@ -48,13 +48,13 @@ params.Nstep = Nstep;
 params.init_valve_height = init_valve_height;
 params.init_arm_dist     = init_arm_dist;
 
-% ----------------------------------------------------------
+%% ==========================================================
 % Valve geometry
-% ----------------------------------------------------------
-% If the valve center is known, use it directly:
+% ==========================================================
+% If the valve center is known, use this:
 valve_center_xy = [0; 0];
 
-% If you want to estimate the center from the two contact points, use:
+% If you want to estimate the center from the two tips, use:
 % valve_center_xy = 0.5 * (p1_init(1:2) + p2_init(1:2));
 
 params.valve_center = [valve_center_xy; init_valve_height];
@@ -63,33 +63,25 @@ params.valve_center = [valve_center_xy; init_valve_height];
 params.valve_radius = 0.2;
 
 %% ==========================================================
-% Penetration-depth/contact-radius preservation
+% Contact-radius / penetration preservation
 % ==========================================================
-% Positive penetration means the tip is inside the nominal valve radius.
 delta1_0 = params.valve_radius - norm(p1_init(1:2) - valve_center_xy);
 delta2_0 = params.valve_radius - norm(p2_init(1:2) - valve_center_xy);
 
-% Effective contact radii that preserve the Stage-2 penetration depth.
 params.R_contact_1 = params.valve_radius - delta1_0;
 params.R_contact_2 = params.valve_radius - delta2_0;
-
-% Numerically this is equivalent to:
-% params.R_contact_1 = norm(p1_init(1:2) - valve_center_xy);
-% params.R_contact_2 = norm(p2_init(1:2) - valve_center_xy);
 
 params.R_contact_1 = max(params.R_contact_1, 1e-6);
 params.R_contact_2 = max(params.R_contact_2, 1e-6);
 
-% Recommended minimal hard constraints:
-% - penetration/contact radius: hard
-% - opposite grasp: soft objective, not hard
-% - old distance: disabled
-params.use_penetration_constraints   = true;
-params.use_opposite_grasp_constraint = false;
-params.use_distance_constraint       = false;
-
-% Use desired path tracking for both arms in the objective
-params.use_p1_path_tracking = true;
+% Recommended settings:
+% Hard constraints: initial q, kinetostatic equilibrium, valve height.
+% Soft costs: path tracking, penetration/contact radius, opposite grasp.
+params.use_penetration_constraints = false;  % keep soft
+params.use_penetration_cost        = true;
+params.use_distance_constraint     = false;
+params.use_opposite_grasp_cost     = true;
+params.use_p1_path_tracking        = true;
 
 %% ==========================================================
 % Generate desired circular valve-turning paths for both arms
@@ -116,29 +108,25 @@ for k = 1:Nstep
                      params.init_valve_height];
 end
 
-% The planner expects arm 2 path in g_des and arm 1 path in p1_des
-params.g_des = p2_traj;
+% Planner convention:
+% g_des  = arm 2 desired path
+% p1_des = arm 1 desired path
+params.g_des  = p2_traj;
 params.p1_des = p1_traj;
 
 %% ==========================================================
-% Optional: plot desired paths before optimization
+% Plot desired paths before optimization
 % ==========================================================
 figure;
 hold on;
 grid on;
 axis equal;
 
-plot3(p1_traj(1,:), p1_traj(2,:), p1_traj(3,:), ...
-      '--', 'LineWidth', 2);
+plot3(p1_traj(1,:), p1_traj(2,:), p1_traj(3,:), '--', 'LineWidth', 2);
+plot3(p2_traj(1,:), p2_traj(2,:), p2_traj(3,:), '--', 'LineWidth', 2);
 
-plot3(p2_traj(1,:), p2_traj(2,:), p2_traj(3,:), ...
-      '--', 'LineWidth', 2);
-
-plot3(p1_init(1), p1_init(2), p1_init(3), ...
-      'o', 'MarkerSize', 8, 'LineWidth', 2);
-
-plot3(p2_init(1), p2_init(2), p2_init(3), ...
-      'o', 'MarkerSize', 8, 'LineWidth', 2);
+plot3(p1_init(1), p1_init(2), p1_init(3), 'o', 'MarkerSize', 8, 'LineWidth', 2);
+plot3(p2_init(1), p2_init(2), p2_init(3), 'o', 'MarkerSize', 8, 'LineWidth', 2);
 
 xlabel('x [m]');
 ylabel('y [m]');
@@ -178,8 +166,14 @@ disp(u_terminal);
 [g_cell_terminal, ~, F_terminal, Bq_terminal, K_terminal] = ...
     dyn.FD(q_terminal, u_terminal); %#ok<ASGLU>
 
+disp('Terminal arm 1 tip pose:');
+disp(g_cell_terminal{10});
+
 disp('Terminal arm 2 tip pose:');
 disp(g_cell_terminal{end});
+
+disp('Desired final arm 1 position:');
+disp(p1_traj(:, end));
 
 disp('Desired final arm 2 position:');
 disp(p2_traj(:, end));
@@ -203,7 +197,6 @@ xk = reshape(xk, [], 1);
 % ==========================================================
 planner = PathPlanner(q0, u0, params);
 
-% Optional: check initial feasibility before fmincon
 [c0, ceq0] = planner.path_constraints(xk, dyn); %#ok<ASGLU>
 fprintf('Initial max equality violation: %.6e\n', max(abs(ceq0)));
 fprintf('Initial norm equality violation: %.6e\n', norm(ceq0));
@@ -233,24 +226,6 @@ fprintf('Final max equality violation: %.6e\n', max(abs(ceq_final)));
 fprintf('Final norm equality violation: %.6e\n', norm(ceq_final));
 
 %% ==========================================================
-% Evaluate final configuration
-% ==========================================================
-[g_cell_final, ~, F_final, Bq_final, K_final] = ...
-    dyn.FD(Q_opt(:, end), U_opt(:, end)); %#ok<ASGLU>
-
-disp('Final arm 1 tip pose:');
-disp(g_cell_final{10});
-
-disp('Final arm 2 tip pose:');
-disp(g_cell_final{end});
-
-disp('Desired final arm 1 position:');
-disp(p1_traj(:, end));
-
-disp('Desired final arm 2 position:');
-disp(p2_traj(:, end));
-
-%% ==========================================================
 % Extract actual paths for both arms
 % ==========================================================
 p1_actual = zeros(3, Nstep);
@@ -271,35 +246,24 @@ hold on;
 grid on;
 axis equal;
 
-% Desired paths
-plot3(p1_traj(1,:), p1_traj(2,:), p1_traj(3,:), ...
-      '--', 'LineWidth', 2);
+plot3(p1_traj(1,:), p1_traj(2,:), p1_traj(3,:), '--', 'LineWidth', 2);
+plot3(p2_traj(1,:), p2_traj(2,:), p2_traj(3,:), '--', 'LineWidth', 2);
 
-plot3(p2_traj(1,:), p2_traj(2,:), p2_traj(3,:), ...
-      '--', 'LineWidth', 2);
+plot3(p1_actual(1,:), p1_actual(2,:), p1_actual(3,:), 'LineWidth', 2);
+plot3(p2_actual(1,:), p2_actual(2,:), p2_actual(3,:), 'LineWidth', 2);
 
-% Actual paths
-plot3(p1_actual(1,:), p1_actual(2,:), p1_actual(3,:), ...
-      'LineWidth', 2);
-
-plot3(p2_actual(1,:), p2_actual(2,:), p2_actual(3,:), ...
-      'LineWidth', 2);
-
-% Initial actual points
 plot3(p1_actual(1,1), p1_actual(2,1), p1_actual(3,1), ...
       'o', 'MarkerSize', 8, 'LineWidth', 2);
 
 plot3(p2_actual(1,1), p2_actual(2,1), p2_actual(3,1), ...
       'o', 'MarkerSize', 8, 'LineWidth', 2);
 
-% Final desired points
 plot3(p1_traj(1,end), p1_traj(2,end), p1_traj(3,end), ...
       's', 'MarkerSize', 8, 'LineWidth', 2);
 
 plot3(p2_traj(1,end), p2_traj(2,end), p2_traj(3,end), ...
       's', 'MarkerSize', 8, 'LineWidth', 2);
 
-% Final actual points
 plot3(p1_actual(1,end), p1_actual(2,end), p1_actual(3,end), ...
       'x', 'MarkerSize', 10, 'LineWidth', 2);
 
@@ -359,3 +323,15 @@ title('Penetration/Normal-Force Preservation Check');
 
 %% ==========================================================
 % Print first five points
+% ==========================================================
+disp('First five actual positions of Arm 1 tip:');
+disp(p1_actual(:, 1:min(5, Nstep)));
+
+disp('First five actual positions of Arm 2 tip:');
+disp(p2_actual(:, 1:min(5, Nstep)));
+
+disp('First five desired positions of Arm 1 tip:');
+disp(p1_traj(:, 1:min(5, Nstep)));
+
+disp('First five desired positions of Arm 2 tip:');
+disp(p2_traj(:, 1:min(5, Nstep)));
