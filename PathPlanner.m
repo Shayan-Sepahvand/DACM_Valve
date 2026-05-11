@@ -133,10 +133,10 @@ classdef PathPlanner
             % W_u = 1e-6;
 
             W_path = 1e2;
-            W_final = 1e4;
-            W_q_smooth = 1e-6;
-            W_u_smooth = 1e-7;
-            W_u = 1e-7;
+            W_final = 1e3;
+            W_q_smooth = 1e-3;
+            W_u_smooth = 1e-3;
+            W_u = 1e-3;
 
             cost_path = 0;
             cost_smooth = 0;
